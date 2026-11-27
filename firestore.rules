@@ -1,0 +1,84 @@
+rules_version = '2';
+
+// SSS security rules
+//  - pending : signed in, waiting for an Admin to approve. Can only see their own profile.
+//  - member  : sees published rosters, answers their own requests, manages their own blockouts.
+//  - lead    : sees all rosters (incl. drafts) and edits ONLY assignments in the teams they lead.
+//  - admin   : full control.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function userPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function hasProfile() { return signedIn() && exists(userPath()); }
+    function me() { return get(userPath()).data; }
+    function role() { return hasProfile() ? me().role : 'none'; }
+    function isAdmin() { return role() == 'admin'; }
+    function isLead() { return role() == 'lead'; }
+    function isLeader() { return isAdmin() || isLead(); }
+    function isApproved() { return role() in ['member', 'lead', 'admin']; }
+    function leadsGroup(groupId) { return isLead() && (groupId in me().leads); }
+    function canEditGroup(groupId) { return isAdmin() || leadsGroup(groupId); }
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+    function servicePublished(serviceId) {
+      return get(/databases/$(database)/documents/services/$(serviceId)).data.published == true;
+    }
+
+    // ---- People ----
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isApproved());
+      // A new sign-in can only create its own profile, as 'pending', with no positions.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == 'pending'
+        && request.resource.data.leads.size() == 0
+        && request.resource.data.positions.size() == 0;
+      // People can change their own name/photo. Only an Admin changes role, teams and positions.
+      allow update: if isAdmin()
+        || (request.auth.uid == uid && onlyChanges(['name', 'photoUrl']));
+      allow delete: if isAdmin() || request.auth.uid == uid;
+
+      match /blockouts/{blockoutId} {
+        allow read: if request.auth.uid == uid || isLeader();
+        allow create, update, delete: if request.auth.uid == uid;
+      }
+    }
+
+    // Leaders read everyone's blockouts so the auto-scheduler can skip them.
+    match /{path=**}/blockouts/{blockoutId} {
+      allow read: if isLeader();
+    }
+
+    // ---- Team sizes (min / max per position) ----
+    match /config/{docId} {
+      allow read: if isApproved();
+      allow write: if isAdmin();
+    }
+
+    // ---- Sundays and their rosters ----
+    match /services/{serviceId} {
+      allow read: if isLeader() || (isApproved() && resource.data.published == true);
+      allow create, delete: if isAdmin();
+      // Admin edits anything. A Team Lead may only add/remove slots (slotCounts).
+      allow update: if isAdmin() || (isLead() && onlyChanges(['slotCounts', 'updatedAt']));
+
+      match /assignments/{assignmentId} {
+        allow read: if isLeader() || (isApproved() && servicePublished(serviceId));
+        allow create: if canEditGroup(request.resource.data.groupId);
+        allow delete: if canEditGroup(resource.data.groupId);
+        allow update: if (canEditGroup(resource.data.groupId) && canEditGroup(request.resource.data.groupId))
+          // The person asked can only accept or decline their own request.
+          || (request.auth.uid == resource.data.memberId
+              && onlyChanges(['status', 'respondedAt'])
+              && request.resource.data.status in ['accepted', 'declined']);
+      }
+    }
+
+    // "My schedule" and "Sudden changes" use collection-group queries.
+    match /{path=**}/assignments/{assignmentId} {
+      allow read: if isLeader()
+        || (isApproved() && resource.data.memberId == request.auth.uid && resource.data.published == true);
+    }
+  }
+}
