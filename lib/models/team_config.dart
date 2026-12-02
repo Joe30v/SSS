@@ -1,9 +1,13 @@
-/// The church's serving teams and positions.
+/// The church's standard serving teams and positions (Sunday Service).
 ///
-/// This is the default set-up. The Admin can change each position's min / max
-/// in the app; those changes are stored in Firestore at `config/teams` and
-/// applied on top of these defaults through [TeamConfig].
+/// This is the built-in set-up. On top of it:
+///  - the Admin's team sizes live at `config/teams` ([TeamConfig]);
+///  - the Admin's extra teams, roles and event types live at `config/catalog`
+///    ([Catalog]). Look positions and teams up through [positionById],
+///    [teamById] and [groupById], which include both.
 library;
+
+import 'catalog.dart';
 
 enum SlotNumbering {
   /// One slot, no number ("Drums").
@@ -26,6 +30,8 @@ class PositionDef {
     this.max = 1,
     this.numbering = SlotNumbering.none,
     this.shortPrefix,
+    this.events,
+    this.custom = false,
   })  : qualification = qualification ?? id,
         defaultCount = defaultCount ?? min;
 
@@ -43,6 +49,16 @@ class PositionDef {
 
   /// Prefix used when numbering without a space, e.g. "FL" → "FL1".
   final String? shortPrefix;
+
+  /// The event types this position is used at; null means wherever its team is.
+  /// A role the Admin adds to a standard team (e.g. Candle Lighter in the Band
+  /// for Christmas) only shows at that event, so Sunday Service doesn't change.
+  final List<String>? events;
+
+  /// Added by the Admin in the app (not part of the standard set-up).
+  final bool custom;
+
+  bool usedAt(String eventTypeId) => events == null || events!.contains(eventTypeId);
 
   String slotLabel(int index, int count) {
     switch (numbering) {
@@ -63,6 +79,7 @@ class TeamDef {
     required this.short,
     required this.groupId,
     required this.positions,
+    this.custom = false,
   });
 
   final String id;
@@ -72,6 +89,12 @@ class TeamDef {
   /// The serving group this team belongs to. A Team Lead leads groups.
   final String groupId;
   final List<PositionDef> positions;
+
+  /// Added by the Admin in the app (e.g. Choir). It's its own group.
+  final bool custom;
+
+  TeamDef withPositions(List<PositionDef> positions) =>
+      TeamDef(id: id, name: name, short: short, groupId: groupId, positions: positions, custom: custom);
 }
 
 /// A serving group: what a Team Lead is responsible for and the only part of
@@ -175,18 +198,11 @@ const kQualificationGroups = <String, List<String>>{
   'Usher · Welcome': ['usher_lead', 'usher'],
 };
 
-TeamDef teamById(String id) => kTeams.firstWhere((t) => t.id == id);
-TeamGroup groupById(String id) => kGroups.firstWhere((g) => g.id == id);
-
-/// Finds a position and the team it belongs to.
-({TeamDef team, PositionDef position}) positionById(String id) {
-  for (final t in kTeams) {
-    for (final p in t.positions) {
-      if (p.id == id) return (team: t, position: p);
-    }
-  }
-  throw ArgumentError('Unknown position $id');
-}
+/// Looks up a team, group or position, including the ones the Admin added.
+/// Unknown ids (e.g. a role that was removed) get a stand-in instead of a crash.
+TeamDef teamById(String id) => catalog.teamById(id);
+TeamGroup groupById(String id) => catalog.groupById(id);
+({TeamDef team, PositionDef position}) positionById(String id) => catalog.positionById(id);
 
 class PositionLimits {
   const PositionLimits(this.min, this.max);
@@ -201,16 +217,28 @@ class TeamConfig {
   const TeamConfig([this.overrides = const {}]);
 
   factory TeamConfig.fromMap(Map<String, dynamic>? data) {
-    final raw = (data?['limits'] as Map<String, dynamic>?) ?? {};
+    final raw = (data?['limits'] as Map?) ?? const {};
     return TeamConfig({
       for (final e in raw.entries)
-        e.key: PositionLimits((e.value['min'] as num).toInt(), (e.value['max'] as num).toInt()),
+        e.key as String: PositionLimits(((e.value as Map)['min'] as num).toInt(), ((e.value as Map)['max'] as num).toInt()),
     });
   }
 
   final Map<String, PositionLimits> overrides;
 
+  /// The most people the Admin can set for one position.
+  static const maxPeople = 20;
+
   PositionLimits limitsFor(PositionDef p) => overrides[p.id] ?? PositionLimits(p.min, p.max);
+
+  /// How many people this position needs on a normal Sunday. New Sundays
+  /// start with this many slots, and a Sunday can't go below it.
+  int usualFor(PositionDef p) => overrides[p.id]?.min ?? p.defaultCount;
+
+  /// What to store when the Admin sets the usual number: it's also the
+  /// fewest, and a Sunday can still add slots up to the position's own max.
+  static PositionLimits limitsForUsual(PositionDef p, int usual) =>
+      PositionLimits(usual, usual > p.max ? usual : p.max);
 
   Map<String, dynamic> toMap() => {
         'limits': {for (final e in overrides.entries) e.key: e.value.toMap()},

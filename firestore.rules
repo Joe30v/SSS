@@ -35,8 +35,13 @@ service cloud.firestore {
         && request.resource.data.leads.size() == 0
         && request.resource.data.positions.size() == 0;
       // People can change their own name/photo. Only an Admin changes role, teams and positions.
+      // Someone waiting for approval can also save their sign-up: what they'd like to serve as.
       allow update: if isAdmin()
-        || (request.auth.uid == uid && onlyChanges(['name', 'photoUrl']));
+        || (request.auth.uid == uid && onlyChanges(['name', 'photoUrl']))
+        || (request.auth.uid == uid && resource.data.role == 'pending'
+            && onlyChanges(['name', 'requested', 'onboarded'])
+            && request.resource.data.get('requested', []) is list
+            && request.resource.data.get('requested', []).size() <= 60);
       allow delete: if isAdmin() || request.auth.uid == uid;
 
       match /blockouts/{blockoutId} {
@@ -50,9 +55,10 @@ service cloud.firestore {
       allow read: if isLeader();
     }
 
-    // ---- Team sizes (min / max per position) ----
+    // ---- Team sizes (config/teams) and event types, extra teams and roles (config/catalog) ----
+    // Anyone signed in can read them: the first-time sign-up lists the event roles.
     match /config/{docId} {
-      allow read: if isApproved();
+      allow read: if signedIn();
       allow write: if isAdmin();
     }
 

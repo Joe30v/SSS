@@ -11,12 +11,15 @@ class AutoPreviewSection {
 
 /// Shows who the auto-scheduler will roster, and what it can't fill, before
 /// anything is saved. Returns true if the leader taps the apply button.
+/// [emptyAction] is the button text when no one can be rostered but there's
+/// still something to save (new Sundays); without it the button is disabled.
 Future<bool?> showAutoPreview(
   BuildContext context, {
   required String title,
   required String subtitle,
   required List<AutoPreviewSection> sections,
   required String Function(String uid) nameOf,
+  String? emptyAction,
 }) {
   final picks = sections.fold<int>(0, (n, s) => n + s.plan.picks.length);
   final misses = sections.fold<int>(0, (n, s) => n + s.plan.unfilled.length);
@@ -37,7 +40,7 @@ Future<bool?> showAutoPreview(
             const SizedBox(height: 4),
             Text(
               '$subtitle · $picks to fill${misses > 0 ? ' · $misses can’t be filled' : ''}',
-              style: const TextStyle(color: SssColors.textMuted),
+              style: TextStyle(color: SssColors.textMuted),
             ),
           ]),
         ),
@@ -54,7 +57,7 @@ Future<bool?> showAutoPreview(
                       Expanded(child: Text(s.title, style: const TextStyle(fontWeight: FontWeight.w700))),
                       Text(
                         '${s.plan.picks.length} to add${s.plan.unfilled.isNotEmpty ? ' · ${s.plan.unfilled.length} can’t' : ''}',
-                        style: const TextStyle(color: SssColors.textMuted, fontSize: 12),
+                        style: TextStyle(color: SssColors.textMuted, fontSize: 12),
                       ),
                     ]),
                   ),
@@ -74,8 +77,8 @@ Future<bool?> showAutoPreview(
                     warning: true,
                   ),
                 if (s.plan.picks.isEmpty && s.plan.unfilled.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(12),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
                     child: Text('Already full · nothing to add', style: TextStyle(color: SssColors.textMuted)),
                   ),
               ],
@@ -83,7 +86,7 @@ Future<bool?> showAutoPreview(
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(color: SssColors.nav, borderRadius: BorderRadius.circular(12)),
-                child: const Text(
+                child: Text(
                   'Rules: only people who can serve that position · never anyone blocked out · '
                   'one position per person each Sunday · whoever has served least goes first · '
                   'hardest positions are filled first. Anyone already rostered is kept.',
@@ -102,8 +105,8 @@ Future<bool?> showAutoPreview(
               const SizedBox(width: 10),
               Expanded(
                 child: FilledButton(
-                  onPressed: picks == 0 ? null : () => Navigator.pop(context, true),
-                  child: Text('Roster $picks'),
+                  onPressed: picks == 0 && emptyAction == null ? null : () => Navigator.pop(context, true),
+                  child: Text(picks == 0 && emptyAction != null ? emptyAction : 'Roster $picks'),
                 ),
               ),
             ]),
@@ -132,7 +135,7 @@ class _Row extends StatelessWidget {
           border: Border.all(color: warning ? SssColors.dangerBorder : SssColors.border),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: SssColors.textMuted, letterSpacing: 0.6)),
+          Text(label.toUpperCase(), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: SssColors.textMuted, letterSpacing: 0.6)),
           const SizedBox(height: 2),
           Text(main, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
           const SizedBox(height: 2),

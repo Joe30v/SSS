@@ -91,26 +91,30 @@ Future<void> showAssignSheet(
           const SizedBox(height: 4),
           Text(
             '${positionById(position.id).team.name} · ${options.where((o) => !o.disabled).length} of ${options.length} free',
-            style: const TextStyle(color: SssColors.textMuted),
+            style: TextStyle(color: SssColors.textMuted),
           ),
           const SizedBox(height: 14),
           if (best != null) ...[
             InfoCard(
               accent: true,
               padding: EdgeInsets.zero,
-              child: ListTile(
-                leading: const Icon(Icons.auto_awesome, color: SssColors.accent),
-                title: Text('Auto-pick: ${best.name}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: const Text('Free, and has served least · or choose below'),
-                onTap: () => choose(sheet, best.uid),
+              // Own Material so the tap ripple shows above the card's colour.
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListTile(
+                  leading: Icon(Icons.auto_awesome, color: SssColors.accent),
+                  title: Text('Auto-pick: ${best.name}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Free, and has served least · or choose below'),
+                  onTap: () => choose(sheet, best.uid),
+                ),
               ),
             ),
             const SizedBox(height: 8),
           ],
           if (options.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text('No one is set up for this position yet. The Admin can add it to people in Manage.',
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text('No one is set up for this position yet. The Admin can set people up for it in People.',
                   style: TextStyle(color: SssColors.textMuted)),
             ),
           for (final o in options)
@@ -126,7 +130,7 @@ Future<void> showAssignSheet(
           if (current != null) ...[
             const SizedBox(height: 8),
             OutlinedButton(
-              style: OutlinedButton.styleFrom(foregroundColor: SssColors.dangerText, side: const BorderSide(color: SssColors.dangerBorder)),
+              style: OutlinedButton.styleFrom(foregroundColor: SssColors.dangerText, side: BorderSide(color: SssColors.dangerBorder)),
               onPressed: () async {
                 Navigator.pop(sheet);
                 await repo.clearSlot(service.id, position.id, slotIndex);

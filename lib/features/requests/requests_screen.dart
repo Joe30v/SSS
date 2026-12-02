@@ -64,7 +64,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
               ),
               const SizedBox(height: 14),
               if (list.isEmpty)
-                InfoCard(child: Text(emptyText, textAlign: TextAlign.center, style: const TextStyle(color: SssColors.textMuted))),
+                InfoCard(child: Text(emptyText, textAlign: TextAlign.center, style: TextStyle(color: SssColors.textMuted))),
               for (final a in list) ...[
                 _RequestTile(me: me, a: a, sent: _tab == 2, name: names[a.memberId] ?? '', today: today),
                 const SizedBox(height: 10),
@@ -115,13 +115,13 @@ class _RequestTile extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 sent ? '${a.label} · ${teamById(a.teamId).short} · ${formatShort(a.date)}' : '${a.label} · ${teamById(a.teamId).name}',
-                style: const TextStyle(color: SssColors.textMuted, fontSize: 13),
+                style: TextStyle(color: SssColors.textMuted, fontSize: 13),
               ),
             ]),
           ),
           StatusIcon(a.status, size: 18),
           const SizedBox(width: 6),
-          Text(statusText, style: const TextStyle(fontSize: 12, color: SssColors.textSecondary)),
+          Text(statusText, style: TextStyle(fontSize: 12, color: SssColors.textSecondary)),
         ]),
         if (!sent && a.status == AssignmentStatus.pending && future) ...[
           const SizedBox(height: 12),
@@ -136,7 +136,7 @@ class _RequestTile extends StatelessWidget {
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton(
-              style: OutlinedButton.styleFrom(foregroundColor: SssColors.dangerText, side: const BorderSide(color: SssColors.dangerBorder)),
+              style: OutlinedButton.styleFrom(foregroundColor: SssColors.dangerText, side: BorderSide(color: SssColors.dangerBorder)),
               onPressed: () => _cantMakeIt(context),
               child: const Text('Can’t make it'),
             ),

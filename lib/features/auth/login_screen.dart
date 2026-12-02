@@ -71,12 +71,12 @@ class _LoginScreenState extends State<LoginScreen> {
               height: 64,
               alignment: Alignment.center,
               decoration: BoxDecoration(color: SssColors.accent, borderRadius: BorderRadius.circular(18)),
-              child: const Text('SSS', style: TextStyle(color: SssColors.bg, fontSize: 20, fontWeight: FontWeight.w800)),
+              child: Text('SSS', style: TextStyle(color: SssColors.onAccent, fontSize: 20, fontWeight: FontWeight.w800)),
             ),
             const SizedBox(height: 18),
             const Text('Smart Service Scheduler', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, height: 1.1)),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'See when you’re serving, answer requests and tell your leaders when you’re away.',
               style: TextStyle(fontSize: 16, color: SssColors.textMuted, height: 1.5),
             ),
@@ -101,7 +101,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             if (_showEmail) _emailForm(),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'Your church admin approves new accounts before you can see the roster. By continuing you agree to the privacy policy.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: SssColors.textMuted, height: 1.5),
@@ -150,8 +150,9 @@ class _LoginScreenState extends State<LoginScreen> {
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
               child: Text(_register ? 'Create account' : 'Sign in'),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            // Wrap, not Row: with large text sizes the two links don't fit side by side.
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
               children: [
                 TextButton(
                   onPressed: _busy ? null : () => setState(() => _register = !_register),

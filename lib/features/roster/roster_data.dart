@@ -59,7 +59,7 @@ class RosterData {
     final results = await Future.wait<Object?>([
       repo.watchMembers().first,
       repo.watchAllBlockouts().first,
-      repo.watchTeamConfig().first,
+      repo.getTeamConfig(),
       repo.watchAssignmentsFrom(from).first,
       repo.watchServices(includeDrafts: true).first,
     ]);
@@ -72,15 +72,16 @@ class RosterData {
     );
   }
 
-  /// Live streams for leaders. Members get empty lists for the parts the
-  /// security rules don't let them read.
+  /// Live streams for leaders. Members can't read everyone's blockouts or
+  /// assignments (see firestore.rules), so they get no blockouts and only
+  /// their own published assignments as [recent].
   static List<Stream<Object?>> streamsFor(AppUser me) {
     final from = dayKey(DateTime.now().subtract(const Duration(days: 35)));
     return [
       repo.watchMembers(),
       me.isLeader ? repo.watchAllBlockouts() : Stream.value(const <Blockout>[]),
       repo.watchTeamConfig(),
-      me.isLeader ? repo.watchAssignmentsFrom(from) : Stream.value(const <Assignment>[]),
+      me.isLeader ? repo.watchAssignmentsFrom(from) : repo.watchMyAssignments(me.uid),
       repo.watchServices(includeDrafts: me.isLeader),
     ];
   }
@@ -92,6 +93,48 @@ class RosterData {
         recent: v[3] as List<Assignment>,
         services: v[4] as List<ServiceEvent>,
       );
+}
+
+/// How full one Sunday's roster is, for the teams you're looking at.
+class RosterCounts {
+  int slots = 0, accepted = 0, waiting = 0, declined = 0;
+
+  /// Slots with someone in them who hasn't said no.
+  int get filled => accepted + waiting;
+
+  /// Slots with no one in them (declined ones need "Find a replacement" instead).
+  int get empty => slots - filled - declined;
+
+  /// "12 of 31 filled · 3 waiting for a reply · 1 can't make it"
+  String get summary => [
+        slots == 0 ? 'No positions' : (empty == 0 && declined == 0 ? 'All $slots filled' : '$filled of $slots filled'),
+        if (waiting > 0) '$waiting waiting for a reply',
+        if (declined > 0) '$declined can’t make it',
+      ].join(' · ');
+}
+
+RosterCounts countRoster(ServiceEvent service, Iterable<Assignment> assignments, TeamConfig config, Iterable<TeamDef> teams) {
+  final bySlot = {for (final a in assignments) if (a.serviceId == service.id) a.docId: a};
+  final c = RosterCounts();
+  for (final t in teams) {
+    for (final p in t.positions) {
+      final n = service.slotCount(p, config);
+      for (var i = 0; i < n; i++) {
+        c.slots++;
+        switch (bySlot[Assignment.docIdFor(p.id, i)]?.status) {
+          case null:
+            break;
+          case AssignmentStatus.accepted:
+            c.accepted++;
+          case AssignmentStatus.pending:
+            c.waiting++;
+          case AssignmentStatus.declined:
+            c.declined++;
+        }
+      }
+    }
+  }
+  return c;
 }
 
 /// One tap: pick the best free person for a slot and send them a request.

@@ -1,5 +1,6 @@
 import '../models/assignment.dart';
 import '../models/blockout.dart';
+import '../models/catalog.dart';
 import '../models/member.dart';
 import '../models/service_event.dart';
 import '../models/team_config.dart';
@@ -120,7 +121,8 @@ class AutoScheduler {
 
     final open = <_OpenSlot>[];
     var order = 0;
-    for (final team in kTeams) {
+    // Only the teams and positions used at this kind of event.
+    for (final team in target.service.teams) {
       for (final p in team.positions) {
         final count = target.service.slotCount(p, config);
         for (var i = 0; i < count; i++) {
@@ -236,7 +238,7 @@ class AutoScheduler {
 
   static int _orderOf(String positionId, int slotIndex) {
     var n = 0;
-    for (final t in kTeams) {
+    for (final t in catalog.allTeams) {
       for (final p in t.positions) {
         if (p.id == positionId) return n * 100 + slotIndex;
         n++;

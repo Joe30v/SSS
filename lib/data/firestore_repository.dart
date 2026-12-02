@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../core/dates.dart';
 import '../models/assignment.dart';
 import '../models/blockout.dart';
+import '../models/catalog.dart';
 import '../models/member.dart';
 import '../models/service_event.dart';
 import '../models/team_config.dart';
@@ -25,16 +26,19 @@ class FirestoreRepository {
   CollectionReference<Map<String, dynamic>> get _users => _db.collection('users');
   CollectionReference<Map<String, dynamic>> get _services => _db.collection('services');
   DocumentReference<Map<String, dynamic>> get _teamConfig => _db.collection('config').doc('teams');
+  DocumentReference<Map<String, dynamic>> get _catalog => _db.collection('config').doc('catalog');
 
   // ---------------- People ----------------
 
   /// Creates a 'pending' profile the first time someone signs in.
-  Future<void> ensureUserDoc(User user) async {
+  /// [name] is the name from the sign-up form, when there is one.
+  Future<void> ensureUserDoc(User user, {String? name}) async {
     final ref = _users.doc(user.uid);
     final snap = await ref.get();
     if (snap.exists) return;
+    final displayName = (name?.trim().isNotEmpty ?? false) ? name!.trim() : user.displayName?.trim();
     await ref.set({
-      'name': (user.displayName?.trim().isNotEmpty ?? false) ? user.displayName!.trim() : (user.email ?? 'New member'),
+      'name': (displayName?.isNotEmpty ?? false) ? displayName : (user.email ?? 'New member'),
       'email': user.email ?? '',
       'role': Role.pending.name,
       'leads': <String>[],
@@ -59,6 +63,26 @@ class FirestoreRepository {
 
   Future<void> updateMyName(String uid, String name) => _users.doc(uid).update({'name': name.trim()});
 
+  /// The end of the first-time sign-up: their name and what they asked to serve
+  /// as. The Admin sees this when approving them.
+  Future<void> submitSignUp(String uid, {required String name, required List<String> requested}) =>
+      _users.doc(uid).update({'name': name.trim(), 'requested': requested, 'onboarded': true});
+
+  /// Lets someone waiting for approval go back and change their sign-up answers.
+  Future<void> reopenSignUp(String uid) => _users.doc(uid).update({'onboarded': false});
+
+  /// Admin: takes someone off SSS (or turns down a sign-up). They come off
+  /// every upcoming Sunday too, so no roster shows a "Removed member".
+  Future<void> removeMember(String uid) async {
+    final upcoming = await _db.collectionGroup('assignments').where('date', isGreaterThanOrEqualTo: todayKey()).get();
+    final batch = _db.batch();
+    for (final d in upcoming.docs.where((d) => d.data()['memberId'] == uid)) {
+      batch.delete(d.reference);
+    }
+    batch.delete(_users.doc(uid));
+    await batch.commit();
+  }
+
   /// Removes the signed-in person's profile and blockouts (for "Delete account").
   Future<void> deleteMyData(String uid) async {
     final blockouts = await _users.doc(uid).collection('blockouts').get();
@@ -75,9 +99,27 @@ class FirestoreRepository {
   Stream<TeamConfig> watchTeamConfig() =>
       _teamConfig.snapshots().map((s) => TeamConfig.fromMap(s.data()));
 
+  Future<TeamConfig> getTeamConfig() async => TeamConfig.fromMap((await _teamConfig.get()).data());
+
   Future<void> setLimits(String positionId, PositionLimits limits) => _teamConfig.set({
         'limits': {positionId: limits.toMap()},
       }, SetOptions(merge: true));
+
+  // ---------------- Event types, extra teams and roles ----------------
+
+  Stream<Catalog> watchCatalog() => _catalog.snapshots().map((s) => Catalog.fromMap(s.data()));
+
+  /// Saves the Admin's event types, teams and roles, and lets the people they
+  /// picked serve the new roles ([grants]: uid → role ids).
+  Future<void> saveCatalog(Catalog c, {Map<String, Set<String>> grants = const {}}) async {
+    final batch = _db.batch();
+    batch.set(_catalog, c.toMap());
+    for (final e in grants.entries) {
+      if (e.value.isEmpty) continue;
+      batch.update(_users.doc(e.key), {'positions': FieldValue.arrayUnion(e.value.toList())});
+    }
+    await batch.commit();
+  }
 
   // ---------------- Blockouts ----------------
 
@@ -111,10 +153,16 @@ class FirestoreRepository {
   Stream<ServiceEvent?> watchService(String id) =>
       _services.doc(id).snapshots().map((s) => s.exists ? ServiceEvent.fromDoc(s) : null);
 
-  /// Creates the Sunday as a draft. The doc id is the date, so each Sunday exists once.
-  Future<void> createService(String date) => _services.doc(date).set(
-        ServiceEvent(id: date, date: date).toMap()..['createdAt'] = FieldValue.serverTimestamp(),
-      );
+  /// Creates a Sunday (or another kind of event) as a draft. Each kind of
+  /// event exists once per day (see [ServiceEvent.idFor]).
+  Future<String> createService(String date, {EventType? type}) async {
+    final t = type ?? catalog.eventType(EventType.sunday);
+    final id = ServiceEvent.idFor(date, t.id);
+    await _services.doc(id).set(
+          ServiceEvent(id: id, date: date, type: t.id, title: t.name).toMap()..['createdAt'] = FieldValue.serverTimestamp(),
+        );
+    return id;
+  }
 
   Future<void> setSlotCount(String serviceId, String positionId, int count) => _services.doc(serviceId).update({
         'slotCounts.$positionId': count,

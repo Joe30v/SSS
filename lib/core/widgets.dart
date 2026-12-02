@@ -68,23 +68,25 @@ class ErrorView extends StatelessWidget {
           child: Text(
             'Couldn’t load this.\n$error',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: SssColors.dangerText),
+            style: TextStyle(color: SssColors.dangerText),
           ),
         ),
       );
 }
 
 class SectionLabel extends StatelessWidget {
-  const SectionLabel(this.text, {super.key, this.color = SssColors.textMuted});
+  const SectionLabel(this.text, {super.key, this.color});
   final String text;
-  final Color color;
+
+  /// Muted text unless given.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 8, top: 4),
         child: Text(
           text.toUpperCase(),
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 1, color: color),
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 1, color: color ?? SssColors.textMuted),
         ),
       );
 }
@@ -120,7 +122,7 @@ class Initials extends StatelessWidget {
           style: TextStyle(
             fontSize: size * 0.36,
             fontWeight: FontWeight.w700,
-            color: you ? SssColors.bg : SssColors.textSecondary,
+            color: you ? SssColors.onAccent : SssColors.textSecondary,
           ),
         ),
       );

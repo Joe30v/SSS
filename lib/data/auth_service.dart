@@ -16,8 +16,27 @@ class AuthService {
   Future<UserCredential> signInWithEmail(String email, String password) =>
       _auth.signInWithEmailAndPassword(email: email.trim(), password: password);
 
+  String? _newAccountName;
+
+  /// The name typed on the sign-up form, handed over once to whoever creates
+  /// the profile. Firebase signs a new account in *before* updateDisplayName
+  /// finishes, so the profile can't rely on `user.displayName` being set yet.
+  String? takeNewAccountName() {
+    final name = _newAccountName;
+    _newAccountName = null;
+    return name;
+  }
+
   Future<UserCredential> registerWithEmail(String name, String email, String password) async {
-    final cred = await _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
+    _newAccountName = name.trim();
+    final UserCredential cred;
+    try {
+      cred = await _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
+    } catch (_) {
+      _newAccountName = null; // no account, so nobody will claim the name
+      rethrow;
+    }
+    // The account exists now; even if this fails, the profile still gets the name.
     await cred.user?.updateDisplayName(name.trim());
     return cred;
   }
@@ -38,6 +57,18 @@ class AuthService {
   }
 
   Future<void> signOut() => _auth.signOut();
+
+  /// Firebase only deletes an account that signed in within the last few
+  /// minutes. Check this *before* removing any data, so a refused delete
+  /// doesn't leave a signed-in account with no profile.
+  Future<void> ensureRecentSignIn() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    final authTime = (await user.getIdTokenResult()).authTime;
+    if (authTime == null || DateTime.now().difference(authTime) > const Duration(minutes: 5)) {
+      throw FirebaseAuthException(code: 'requires-recent-login');
+    }
+  }
 
   /// Deletes the Firebase Auth account. Call after removing the user's data.
   /// Firebase may ask the person to sign in again first ('requires-recent-login').

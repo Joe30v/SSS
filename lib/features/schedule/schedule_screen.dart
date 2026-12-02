@@ -52,7 +52,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 pending.isEmpty
                     ? 'You’re all caught up.'
                     : 'You have ${pending.length} request${pending.length == 1 ? '' : 's'} waiting for an answer.',
-                style: const TextStyle(color: SssColors.textMuted),
+                style: TextStyle(color: SssColors.textMuted),
               ),
               const SizedBox(height: 20),
               if (changes.isNotEmpty) ...[
@@ -67,7 +67,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
               ],
               const SectionLabel('Upcoming'),
               if (upcoming.isEmpty)
-                const InfoCard(child: Text('You’re not on any upcoming Sunday yet.', style: TextStyle(color: SssColors.textMuted)))
+                InfoCard(child: Text('You’re not on any upcoming Sunday yet.', style: TextStyle(color: SssColors.textMuted)))
               else
                 Card(
                   clipBehavior: Clip.antiAlias,
@@ -99,7 +99,7 @@ class _DateBadge extends StatelessWidget {
         width: 40,
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Text('${parseDay(day).day}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          Text(monthShort(day).toUpperCase(), style: const TextStyle(fontSize: 11, color: SssColors.textMuted)),
+          Text(monthShort(day).toUpperCase(), style: TextStyle(fontSize: 11, color: SssColors.textMuted)),
         ]),
       );
 }
@@ -113,7 +113,7 @@ class _RequestCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(a.label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
           const SizedBox(height: 2),
-          Text('${formatLong(a.date)} · ${teamById(a.teamId).short}', style: const TextStyle(color: SssColors.textMuted)),
+          Text('${formatLong(a.date)} · ${teamById(a.teamId).short}', style: TextStyle(color: SssColors.textMuted)),
           const SizedBox(height: 14),
           Row(children: [
             Expanded(
@@ -177,7 +177,7 @@ class _ChangeCardState extends State<_ChangeCard> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('${widget.name} can’t make it', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 2),
-        Text('${a.label} · ${teamById(a.teamId).short} · ${formatLong(a.date)}', style: const TextStyle(color: SssColors.textMuted)),
+        Text('${a.label} · ${teamById(a.teamId).short} · ${formatLong(a.date)}', style: TextStyle(color: SssColors.textMuted)),
         const SizedBox(height: 12),
         Wrap(spacing: 10, runSpacing: 8, children: [
           FilledButton(onPressed: _busy ? null : _replace, child: Text(_busy ? 'Finding…' : 'Find a replacement')),

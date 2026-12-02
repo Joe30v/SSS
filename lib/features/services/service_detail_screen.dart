@@ -5,6 +5,7 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/deps.dart';
 import '../../models/assignment.dart';
+import '../../models/catalog.dart';
 import '../../models/member.dart';
 import '../../models/service_event.dart';
 import '../../models/team_config.dart';
@@ -14,7 +15,7 @@ import 'assign_sheet.dart';
 import 'auto_preview_sheet.dart';
 
 /// One Sunday's roster.
-///  - Admin: every team, with a team filter, can publish drafts.
+///  - Admin: every team; one card says what to do next (auto-fill, publish).
 ///  - Team Lead: only the teams they lead.
 ///  - Member: "My teams" first, "All teams" view-only.
 class ServiceDetailScreen extends StatefulWidget {
@@ -32,13 +33,13 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
     repo.watchAssignments(widget.serviceId),
     ...RosterData.streamsFor(widget.me),
   ];
-  String? _filter; // 'all', 'mine' or a group id
+  bool _allTeams = false; // members only
 
   AppUser get me => widget.me;
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Sunday Service')),
+        appBar: AppBar(title: const Text('Roster')),
         body: StreamsBuilder(
           streams: _streams,
           builder: (context, v) {
@@ -54,135 +55,64 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   Widget _body(BuildContext context, ServiceEvent service, List<Assignment> assignments, RosterData data) {
     final bySlot = {for (final a in assignments) a.docId: a};
     final myTeams = assignments.where((a) => a.memberId == me.uid).map((a) => a.teamId).toSet();
-    final filter = _filter ?? (me.isAdmin ? 'all' : 'mine');
 
-    bool visible(TeamDef t) {
-      if (me.isLead) return me.canEditTeam(t.id);
-      if (filter == 'all') return true;
-      if (filter == 'mine') return myTeams.contains(t.id);
-      return t.groupId == filter;
-    }
-
-    final teams = kTeams.where(visible).toList();
-    final editable = teams.where((t) => me.canEditTeam(t.id)).map((t) => t.id).toSet();
-
-    var accepted = 0, declined = 0, waiting = 0, empty = 0, emptyEditable = 0;
-    for (final t in teams) {
-      for (final p in t.positions) {
-        final n = service.slotCount(p, data.config);
-        for (var i = 0; i < n; i++) {
-          final a = bySlot[Assignment.docIdFor(p.id, i)];
-          if (a == null) {
-            empty++;
-            if (editable.contains(t.id)) emptyEditable++;
-          } else if (a.status == AssignmentStatus.accepted) {
-            accepted++;
-          } else if (a.status == AssignmentStatus.declined) {
-            declined++;
-          } else {
-            waiting++;
-          }
-        }
-      }
-    }
-
-    final filters = me.isLead
-        ? const <(String, String)>[]
-        : me.isAdmin
-            ? [('all', 'All'), for (final g in kGroups) (g.id, g.short)]
-            : const [('mine', 'My teams'), ('all', 'All teams')];
+    final teams = service.teams.where((t) {
+      if (me.isLeader) return me.canEditTeam(t.id);
+      return _allTeams || myTeams.contains(t.id);
+    }).toList();
+    final counts = countRoster(service, assignments, data.config, teams);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
       children: [
+        Text(catalog.eventType(service.type).name.toUpperCase(),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1, color: SssColors.accent)),
+        const SizedBox(height: 2),
         Text(formatLong(service.date), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         Row(children: [
           _StatusPill(published: service.published),
           const SizedBox(width: 8),
-          const Text('Service 1 & 2 · one team', style: TextStyle(color: SssColors.textMuted, fontSize: 13)),
-        ]),
-        const SizedBox(height: 8),
-        _Totals(accepted: accepted, declined: declined, waiting: waiting, empty: empty),
-        if (!service.published && me.isLeader) ...[
-          const SizedBox(height: 12),
-          InfoCard(
-            accent: true,
-            padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-            child: Row(children: [
-              Expanded(
-                child: Text(
-                  me.isAdmin ? 'Draft · members can’t see this roster yet.' : 'Draft · only the Admin can publish this roster.',
-                  style: const TextStyle(color: SssColors.textSecondary, fontSize: 13),
-                ),
-              ),
-              if (me.isAdmin)
-                FilledButton(
-                  onPressed: () async {
-                    await repo.publishService(service.id);
-                    if (context.mounted) showMessage(context, 'Roster published · requests sent.');
-                  },
-                  child: const Text('Publish'),
-                ),
-            ]),
-          ),
-        ],
-        const SizedBox(height: 14),
-        if (filters.isNotEmpty)
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (final f in filters)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(f.$2),
-                      selected: filter == f.$1,
-                      onSelected: (_) => setState(() => _filter = f.$1),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        if (me.isLead)
-          InfoCard(
-            accent: true,
-            padding: const EdgeInsets.all(12),
+          Flexible(
             child: Text(
-              'Showing your team only: ${me.leads.map((g) => groupById(g).name).join(' & ')}. Other teams are managed by their own leads.',
-              style: const TextStyle(color: SssColors.textSecondary, fontSize: 13),
+              counts.summary,
+              style: TextStyle(color: counts.declined > 0 ? SssColors.dangerText : SssColors.textMuted, fontSize: 13),
             ),
           ),
-        if (me.isLeader && emptyEditable > 0) ...[
-          const SizedBox(height: 12),
-          InfoCard(
-            accent: true,
-            padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-            child: Row(children: [
-              const Icon(Icons.auto_awesome, color: SssColors.accent),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('$emptyEditable empty slot${emptyEditable == 1 ? '' : 's'}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  const Text('Skips blockouts · one position per person', style: TextStyle(color: SssColors.textSecondary, fontSize: 12)),
-                ]),
-              ),
-              FilledButton(
-                onPressed: () => _autoFill(service, assignments, data, editable),
-                child: const Text('Auto-fill'),
-              ),
-            ]),
+        ]),
+        if (me.isLead)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Your team: ${me.leads.map((g) => groupById(g).name).join(' & ')}',
+                style: TextStyle(color: SssColors.textMuted, fontSize: 13)),
+          ),
+        if (me.isLeader && (counts.empty > 0 || !service.published)) ...[
+          const SizedBox(height: 14),
+          _NextStep(
+            me: me,
+            empty: counts.empty,
+            published: service.published,
+            onAutoFill: () => _autoFill(service, assignments, data, teams.map((t) => t.id).toSet()),
+            onPublish: () async {
+              await repo.publishService(service.id);
+              if (context.mounted) showMessage(context, 'Published · requests sent.');
+            },
           ),
         ],
         if (service.notes.isNotEmpty) ...[
           const SizedBox(height: 12),
           InfoCard(child: Text(service.notes)),
         ],
+        if (!me.isLeader) ...[
+          const SizedBox(height: 14),
+          Wrap(spacing: 8, children: [
+            ChoiceChip(label: const Text('My teams'), selected: !_allTeams, onSelected: (_) => setState(() => _allTeams = false)),
+            ChoiceChip(label: const Text('All teams'), selected: _allTeams, onSelected: (_) => setState(() => _allTeams = true)),
+          ]),
+        ],
         const SizedBox(height: 14),
         if (teams.isEmpty)
-          const InfoCard(
+          InfoCard(
             child: Text('You’re not on any team this Sunday. Tap “All teams” to see the full roster.',
                 style: TextStyle(color: SssColors.textMuted)),
           ),
@@ -247,7 +177,7 @@ class _StatusPill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: published ? const Color(0xFF1B3328) : SssColors.surface3,
+          color: published ? SssColors.acceptedSurface : SssColors.surface3,
           borderRadius: BorderRadius.circular(99),
         ),
         child: Text(
@@ -257,23 +187,60 @@ class _StatusPill extends StatelessWidget {
       );
 }
 
-class _Totals extends StatelessWidget {
-  const _Totals({required this.accepted, required this.declined, required this.waiting, required this.empty});
-  final int accepted, declined, waiting, empty;
+/// What a leader should do next on this Sunday: fill it, then (Admin) publish it.
+class _NextStep extends StatelessWidget {
+  const _NextStep({required this.me, required this.empty, required this.published, required this.onAutoFill, required this.onPublish});
+  final AppUser me;
+  final int empty;
+  final bool published;
+  final VoidCallback onAutoFill;
+  final VoidCallback onPublish;
 
   @override
-  Widget build(BuildContext context) => Wrap(spacing: 14, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        _count(const StatusIcon(AssignmentStatus.accepted, size: 16), accepted, SssColors.accepted),
-        _count(const StatusIcon(AssignmentStatus.declined, size: 16), declined, SssColors.declined),
-        _count(const StatusIcon(AssignmentStatus.pending, size: 16), waiting, SssColors.waiting),
-        Text(empty == 0 ? 'All filled' : '$empty empty', style: const TextStyle(color: SssColors.textMuted, fontSize: 13)),
-      ]);
+  Widget build(BuildContext context) {
+    // The button gets its own full-width line, so it never squeezes the text
+    // (or runs off the card) with large text sizes on the phone.
+    Widget row(IconData icon, String title, String detail, Widget? button) =>
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, color: SssColors.accent),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(detail, style: TextStyle(color: SssColors.textSecondary, fontSize: 13)),
+              ]),
+            ),
+          ]),
+          if (button != null) ...[const SizedBox(height: 10), button],
+        ]);
 
-  Widget _count(Widget icon, int n, Color c) => Row(mainAxisSize: MainAxisSize.min, children: [
-        icon,
-        const SizedBox(width: 4),
-        Text('$n', style: TextStyle(color: c, fontWeight: FontWeight.w700, fontSize: 13)),
-      ]);
+    return InfoCard(
+      accent: true,
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (empty > 0)
+          row(
+            Icons.auto_awesome,
+            '$empty empty slot${empty == 1 ? '' : 's'}',
+            'Picks free people fairly. Preview first.',
+            FilledButton(onPressed: onAutoFill, child: const Text('Auto-fill')),
+          ),
+        if (empty > 0 && !published) const Divider(height: 24),
+        if (!published)
+          row(
+            Icons.visibility_off_outlined,
+            'Draft',
+            me.isAdmin ? 'Members can’t see it until you publish.' : 'Only the Admin can publish it.',
+            me.isAdmin
+                ? (empty > 0
+                    ? OutlinedButton(onPressed: onPublish, child: const Text('Publish'))
+                    : FilledButton(onPressed: onPublish, child: const Text('Publish')))
+                : null,
+          ),
+      ]),
+    );
+  }
 }
 
 class _TeamCard extends StatelessWidget {
@@ -299,85 +266,68 @@ class _TeamCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rows = <Widget>[];
     final where = <String, List<String>>{};
     for (final a in bySlot.values) {
       where.putIfAbsent(a.memberId, () => []).add(a.label);
     }
+    final counts = countRoster(service, bySlot.values, data.config, [team]);
+    final rows = <Widget>[];
     for (final p in team.positions) {
       final limits = data.config.limitsFor(p);
       final count = service.slotCount(p, data.config);
-      if (team.positions.length > 1 || limits.max > 1) {
-        rows.add(Container(
-          color: SssColors.surface2,
-          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-          constraints: const BoxConstraints(minHeight: 40),
-          child: Row(children: [
-            Text(p.label.toUpperCase(),
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: SssColors.textSecondary, letterSpacing: 0.6)),
-            if (limits.max > 1) ...[
-              const SizedBox(width: 8),
-              Text('${limits.min}–${limits.max} people', style: const TextStyle(fontSize: 11, color: SssColors.textMuted)),
-            ],
-            const Spacer(),
-            if (canEdit && count > limits.min)
-              IconButton(
-                tooltip: 'Remove a slot',
-                icon: const Icon(Icons.remove, size: 18),
-                onPressed: () async {
-                  final last = bySlot[Assignment.docIdFor(p.id, count - 1)];
-                  if (last != null) await repo.clearSlot(service.id, p.id, count - 1);
+      // Only positions that can change size get a header, with − / +.
+      if (canEdit && limits.min < limits.max) {
+        rows.add(_SizeHeader(
+          label: p.label,
+          count: count,
+          onRemove: count > limits.min
+              ? () async {
+                  if (bySlot.containsKey(Assignment.docIdFor(p.id, count - 1))) {
+                    await repo.clearSlot(service.id, p.id, count - 1);
+                  }
                   await repo.setSlotCount(service.id, p.id, count - 1);
-                },
-              ),
-            if (canEdit && count < limits.max)
-              IconButton(
-                tooltip: 'Add a slot',
-                icon: const Icon(Icons.add, size: 18, color: SssColors.accent),
-                onPressed: () => repo.setSlotCount(service.id, p.id, count + 1),
-              ),
-          ]),
+                }
+              : null,
+          onAdd: count < limits.max ? () => repo.setSlotCount(service.id, p.id, count + 1) : null,
         ));
       }
       for (var i = 0; i < count; i++) {
         final a = bySlot[Assignment.docIdFor(p.id, i)];
-        final numbered = p.numbering != SlotNumbering.none && (p.numbering == SlotNumbering.always || count > 1);
         final warnings = <String>[];
         if (a != null) {
           if (data.scheduler.blockedOn(a.memberId, service.date) != null) warnings.add('Blocked out this date');
           final others = (where[a.memberId] ?? const []).where((l) => l != a.label).toList();
           if (others.isNotEmpty) warnings.add('Also on ${others.join(', ')}');
         }
+        final you = a?.memberId == me.uid;
         rows.add(ListTile(
-          shape: const Border(top: BorderSide(color: SssColors.border)),
-          enabled: true,
+          shape: Border(top: BorderSide(color: SssColors.border)),
           onTap: canEdit ? () => onTapSlot(p, i) : null,
-          leading: a == null
-              ? Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: SssColors.borderStrong)),
-                )
-              : Initials(data.membersById[a.memberId]?.initials ?? '?', you: a.memberId == me.uid),
-          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (numbered)
-              Text(p.slotLabel(i, count),
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: SssColors.textMuted)),
-            Text(
-              a == null
-                  ? (canEdit ? 'Empty · tap to assign' : 'Not filled yet')
-                  : '${data.nameOf(a.memberId)}${a.memberId == me.uid ? ' (you)' : ''}',
-              style: TextStyle(color: a == null ? SssColors.textMuted : SssColors.text),
+          minLeadingWidth: 96,
+          leading: SizedBox(
+            width: 96,
+            child: Text(p.slotLabel(i, count),
+                maxLines: 2, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: SssColors.textMuted)),
+          ),
+          title: Text(
+            a == null ? (canEdit ? 'Tap to assign' : 'Not filled yet') : '${data.nameOf(a.memberId)}${you ? ' (you)' : ''}',
+            style: TextStyle(
+              color: a == null ? SssColors.textMuted : (you ? SssColors.accent : SssColors.text),
+              fontWeight: a == null ? FontWeight.w400 : FontWeight.w600,
             ),
-          ]),
-          subtitle: warnings.isEmpty ? null : Text(warnings.join(' · '), style: const TextStyle(color: SssColors.waiting, fontSize: 12)),
-          trailing: a == null ? null : StatusIcon(a.status),
+          ),
+          subtitle: warnings.isEmpty ? null : Text(warnings.join(' · '), style: TextStyle(color: SssColors.waiting, fontSize: 12)),
+          trailing: a != null
+              ? StatusIcon(a.status)
+              : canEdit
+                  ? Icon(Icons.add_circle_outline, color: SssColors.textMuted, size: 20)
+                  : null,
         ));
         if (a != null && canEdit && a.status == AssignmentStatus.declined) {
           rows.add(Padding(
-            padding: const EdgeInsets.fromLTRB(68, 0, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Align(
-              alignment: Alignment.centerLeft,
+              alignment: Alignment.centerRight,
               child: FilledButton(onPressed: () => onReplace(p, i), child: const Text('Find a replacement')),
             ),
           ));
@@ -385,40 +335,17 @@ class _TeamCard extends StatelessWidget {
       }
     }
 
-    final counts = <AssignmentStatus, int>{};
-    var empty = 0;
-    for (final p in team.positions) {
-      for (var i = 0; i < service.slotCount(p, data.config); i++) {
-        final a = bySlot[Assignment.docIdFor(p.id, i)];
-        if (a == null) {
-          empty++;
-        } else {
-          counts[a.status] = (counts[a.status] ?? 0) + 1;
-        }
-      }
-    }
-
+    final full = counts.empty == 0 && counts.declined == 0;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(child: Text(team.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
-              if (!canEdit && me.isLeader)
-                const Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.lock_outline, size: 14, color: SssColors.textMuted),
-                  SizedBox(width: 4),
-                  Text('View only', style: TextStyle(fontSize: 11, color: SssColors.textMuted)),
-                ]),
-            ]),
-            const SizedBox(height: 6),
-            _Totals(
-              accepted: counts[AssignmentStatus.accepted] ?? 0,
-              declined: counts[AssignmentStatus.declined] ?? 0,
-              waiting: counts[AssignmentStatus.pending] ?? 0,
-              empty: empty,
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Row(children: [
+            Expanded(child: Text(team.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+            Text(
+              '${counts.filled}/${counts.slots}',
+              style: TextStyle(fontWeight: FontWeight.w700, color: full ? SssColors.accepted : SssColors.textMuted),
             ),
           ]),
         ),
@@ -426,4 +353,39 @@ class _TeamCard extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// "FL · 3 people   − +" above a position whose size can change this Sunday.
+class _SizeHeader extends StatelessWidget {
+  const _SizeHeader({required this.label, required this.count, required this.onRemove, required this.onAdd});
+  final String label;
+  final int count;
+  final VoidCallback? onRemove;
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        color: SssColors.surface2,
+        padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Row(children: [
+          Expanded(
+            child: Text('$label · $count ${count == 1 ? 'person' : 'people'}',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: SssColors.textSecondary)),
+          ),
+          IconButton(
+            tooltip: 'Remove a slot',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.remove, size: 18),
+            onPressed: onRemove,
+          ),
+          IconButton(
+            tooltip: 'Add a slot',
+            visualDensity: VisualDensity.compact,
+            color: SssColors.accent,
+            icon: const Icon(Icons.add, size: 18),
+            onPressed: onAdd,
+          ),
+        ]),
+      );
 }

@@ -114,7 +114,7 @@ class _BlockoutFormScreenState extends State<BlockoutFormScreen> {
             const SectionLabel('Reason (optional)'),
             TextField(controller: _reason, decoration: const InputDecoration(hintText: 'e.g. Family holiday')),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'Leaders see a warning if they try to roster you on these dates, and the auto-scheduler skips you.',
               style: TextStyle(color: SssColors.textMuted, fontSize: 13, height: 1.5),
             ),
